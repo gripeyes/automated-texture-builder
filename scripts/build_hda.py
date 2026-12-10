@@ -140,7 +140,7 @@ def build() -> Path:
             "MoonRay DwaBase Material Builder", "Cycles Principled Material Builder",
         ),
         default_value=0,
-    ), "Chooses the actual Houdini material subnet created inside the external Solaris Material Library. Native Arnold creates Arnold Standard Surface; MoonRay creates the verified DwaBase topology."))
+    ), "Chooses the actual Houdini material subnet created inside the external Solaris Material Library. Arnold USD MaterialX defaults to native Arnold MaterialX OpenPBR and texture nodes. Native Arnold creates Arnold Standard Surface; MoonRay creates the verified DwaBase topology."))
     surface_model = hou.MenuParmTemplate(
         "surface_model", "Surface Model",
         ("openpbr", "standard_surface"),
@@ -153,7 +153,7 @@ def build() -> Path:
     )
     textures.addParmTemplate(explained(
         surface_model,
-        "Applies to the three MaterialX builder profiles. Native Arnold uses Arnold Standard Surface; MoonRay uses DwaBaseMaterial; Cycles uses native Principled BSDF.",
+        "Applies to the three MaterialX builder profiles. Arnold USD uses native Arnold MaterialX OpenPBR or Standard Surface. Native Arnold uses Arnold Standard Surface; MoonRay uses DwaBaseMaterial; Cycles uses native Principled BSDF.",
     ))
     textures.addParmTemplate(explained(hou.MenuParmTemplate(
         "texture_mode", "Texture Mode",

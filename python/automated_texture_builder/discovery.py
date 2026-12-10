@@ -15,8 +15,8 @@ CHANNEL_RE = re.compile(
     r"base[_ ]?weight|base[_ ]?diffuse[_ ]?roughness|diffuse[_ ]?roughness|"
     r"specular[_ ]?weight|specular[_ ]?level|specularlevel|"
     r"specular[_ ]?roughness[_ ]?anisotropy|specular[_ ]?anisotropy[_ ]?angle|"
-    r"specular[_ ]?anisotropy|"
-    r"anisotropy[_ ]?angle|anisotropy|anisotropy[_ ]?level|"
+    r"specular[_ ]?anisotropy[_ ]?(?:rotation|strength)|specular[_ ]?anisotropy|"
+    r"anisotropy[_ ]?(?:angle|rotation|strength|level)|anisotropy|"
     r"specular[_ ]?roughness|roughness|rough|rgh|specular[_ ]?color|specular[_ ]?ior|"
     r"transmission[_ ]?dispersion[_ ]?abbe[_ ]?number|transmission[_ ]?dispersion[_ ]?scale|"
     r"transmission[_ ]?scatter[_ ]?anisotropy|transmission[_ ]?scatter|"
@@ -80,6 +80,14 @@ ALIASES = {
     "anisotropy": "specular_roughness_anisotropy",
     "anisotropylevel": "specular_roughness_anisotropy",
     "anisotropy_level": "specular_roughness_anisotropy",
+    "anisotropystrength": "specular_roughness_anisotropy",
+    "anisotropy_strength": "specular_roughness_anisotropy",
+    "specularanisotropystrength": "specular_roughness_anisotropy",
+    "specular_anisotropy_strength": "specular_roughness_anisotropy",
+    "anisotropyrotation": "specular_anisotropy_angle",
+    "anisotropy_rotation": "specular_anisotropy_angle",
+    "specularanisotropyrotation": "specular_anisotropy_angle",
+    "specular_anisotropy_rotation": "specular_anisotropy_angle",
     "specularanisotropyangle": "specular_anisotropy_angle",
     "specular_anisotropy_angle": "specular_anisotropy_angle",
     "anisotropyangle": "specular_anisotropy_angle",

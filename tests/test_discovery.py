@@ -6,6 +6,17 @@ from automated_texture_builder.discovery import parse_texture, scan, udim_patter
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_anisotropy_strength_and_rotation_are_separate_maps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for channel in ("strength", "rotation"):
+                (root / f"denim_fabric_04_anisotropy_{channel}_8k.png").touch()
+            material = scan(root)["denim_fabric_04"]
+            self.assertEqual(set(material.maps), {
+                "specular_roughness_anisotropy", "specular_anisotropy_angle",
+            })
+            self.assertIn("rotation", material.maps["specular_anisotropy_angle"][0].source.name)
+
     def test_plain_color_suffix_is_base_color(self):
         texture = parse_texture(Path("Plastic011_4K-PNG_Color.png"))
         self.assertIsNotNone(texture)

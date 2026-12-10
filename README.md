@@ -77,7 +77,9 @@ subfolder.
 
 - **USD MaterialX Builder** — portable USD MaterialX material
 - **Karma Material Builder** — Karma-focused MaterialX material
-- **USD MaterialX Builder (Arnold)** — Arnold USD MaterialX material
+- **USD MaterialX Builder (Arnold)** — native Arnold MaterialX OpenPBR by
+  default, with Arnold MaterialX images, normal maps and triplanar projection;
+  selecting Standard Surface uses native Arnold MaterialX Standard Surface
 - **Arnold Material Builder** — native Arnold Standard Surface network
 - **MoonRay DwaBase** — native MoonRay material network
 
@@ -96,6 +98,13 @@ VOPs, so an `ImageMap` connects directly to compatible DwaBase inputs.
 OpenPBR MaterialX is the most faithful destination for the complete OpenPBR
 parameter set. Arnold Standard Surface and MoonRay DwaBase receive the closest
 supported equivalents where their native shader models differ.
+
+Downloaded `anisotropy_strength` maps drive specular anisotropy, while
+`anisotropy_rotation` maps drive its angle. OpenPBR converts the normalized
+angle into a tangent direction. Both maps can coexist in one texture set.
+The Arnold USD profile retains standard MaterialX utility nodes for typed
+channel conversion, UV transforms and tangent construction. Hex tiling uses
+the standard MaterialX hex nodes.
 
 ## Texture naming and multiple materials
 

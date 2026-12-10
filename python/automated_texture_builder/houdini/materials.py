@@ -339,6 +339,39 @@ def _image(
     uv_transform: hou.Node | None = None, profile: str = "generic",
     instance_offset_primvar: str = "",
 ) -> hou.Node:
+    if profile == "arnold" and texture_mode != "hex":
+        image = parent.createNode("arnold::mtlximage", name + "_image")
+        image.parm("filename").set(path)
+        image.parm("color_space").set(lookup_space)
+        if texture_mode not in {"triplanar", "triplanar_breakup"}:
+            _connect(image, "uvcoords", uv_transform or uv)
+        else:
+            projection = parent.createNode("arnold::mtlxtriplanar", name + "_projection")
+            _connect(projection, "input", image)
+            projection.parm("coord_space").set(1)  # object
+            for axis in "xyz":
+                _reference(projection.parm("scale" + axis), "atb_projection_scale")
+            _reference(projection.parm("blend"), "atb_projection_blend")
+            projection.parm("cell").set(texture_mode == "triplanar_breakup")
+            if texture_mode == "triplanar_breakup":
+                _reference(projection.parm("cell_rotate"), "atb_cell_rotation")
+                _reference(projection.parm("cell_blend"), "atb_cell_blend")
+            if instance_offset_primvar:
+                _connect(projection, "offset", _instance_offset_vector3(parent, instance_offset_primvar))
+            image = projection
+        # Arnold's MaterialX image returns color3; explicitly select red for
+        # data maps and convert vector maps before connecting typed inputs.
+        if signature == "float":
+            result = parent.createNode("mtlxseparate3c", name)
+            _connect(result, "in", image)
+            return result
+        if signature == "vector3":
+            result = parent.createNode("mtlxconvert", name)
+            result.parm("signature").set("color3vector3")
+            _connect(result, "in", image)
+            return result
+        image.setName(name, unique_name=True)
+        return image
     if texture_mode in {"triplanar", "triplanar_breakup"}:
         breakup = texture_mode == "triplanar_breakup"
         if profile in {"generic", "karma", "arnold"}:
@@ -396,6 +429,16 @@ def _normal_texture(
     instance_offset_primvar: str = "",
 ) -> hou.Node:
     """Create a normal lookup appropriate for ordinary or hex-broken UV tiling."""
+    if profile == "arnold" and texture_mode != "hex":
+        image = _image(
+            parent, name + "_image", path, "vector3", uv,
+            texture_mode, "Raw", uv_transform, profile, instance_offset_primvar,
+        )
+        normal = parent.createNode("arnold::mtlxnormal_map", name)
+        normal.parm("color_to_signed").set(1)
+        normal.parm("tangent_space").set(1)
+        _connect(normal, "input", image)
+        return normal
     if texture_mode == "hex":
         normal = parent.createNode("mtlxhextilednormalmap", name)
         normal.parm("file").set(path)
@@ -1102,12 +1145,18 @@ def _build_cycles(
         paths[item["name"]] = "/materials/" + builder.name()
     return _publish_library(library, paths)
 
-def _replace_surface(builder: hou.Node, surface_model: str) -> hou.Node:
+def _replace_surface(builder: hou.Node, surface_model: str, profile: str = "generic") -> hou.Node:
     old = builder.node("mtlxstandard_surface")
-    if surface_model == "standard_surface":
+    if surface_model == "standard_surface" and profile != "arnold":
         old.setName("standard_surface", unique_name=True)
         return old
-    surface = builder.createNode("mtlxopen_pbr_surface", "openpbr_surface")
+    node_type = (
+        "arnold::mtlxopenpbr_surface" if surface_model == "openpbr"
+        else "arnold::mtlxstandard_surface"
+    ) if profile == "arnold" else "mtlxopen_pbr_surface"
+    surface = builder.createNode(
+        node_type, "openpbr_surface" if surface_model == "openpbr" else "standard_surface",
+    )
     for connection in old.outputConnections():
         connection.outputNode().setInput(connection.inputIndex(), surface, connection.outputIndex())
     old.destroy()
@@ -1162,10 +1211,11 @@ def build_materials(
         builder = _make_builder(library, node_name, profile)
         _add_texture_controls(
             builder, texture_mode,
+            native_arnold=profile == "arnold",
             offset_per_instance=offset_per_instance,
             instance_offset_scale=instance_offset_scale,
         )
-        surface = _replace_surface(builder, surface_model)
+        surface = _replace_surface(builder, surface_model, profile)
         surface.setPosition(hou.Vector2(1.0, 1.0))
         displacement = builder.node("mtlxdisplacement")
         uv = _uv_node(builder, uv_primvar)
