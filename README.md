@@ -396,3 +396,18 @@ offsets, and compatible Principled inputs are connected automatically.
 Pattern breakup and triplanar tangent-space normal maps are rejected before replacing
 existing materials. Unmapped OpenPBR channels are listed on each material subnet.
 Displacement uses the delegate's configured displacement method (bump by default).
+
+## Native RenderMan
+
+Choose **RenderMan PxrSurface Material Builder** with RenderMan for Houdini
+installed. The builder creates a Solaris `ri` material with native PxrSurface,
+PxrTexture, PxrNormalMap and PxrBump nodes. It maps compatible color and scalar
+channels and lists other detected maps in the material's comment. PxrSurface's
+lobes differ from OpenPBR, so not every OpenPBR map has a direct equivalent.
+
+This profile currently supports Automatic / UDIM with the default `st` UV set.
+Repeating, triplanar, pattern breakup, and per-instance offsets are not supported.
+True displacement is not yet supported; choose **Bump Only** or **Ignore** for
+height and displacement maps. Unsupported settings are rejected before existing
+materials are replaced. Use scene-linear textures or generated TX files with
+color conversion baked in; data maps must remain Raw.

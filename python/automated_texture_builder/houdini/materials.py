@@ -1015,6 +1015,83 @@ def _build_moonray(
 
 
 
+def _build_renderman(library, data, texture_mode, uv_primvar, height_scale,
+                      height_zero, detail_mode, bump_scale, offset_per_instance):
+    """Build RenderMan Hydra materials using the installed RfH VOPs."""
+    if texture_mode != "auto" or offset_per_instance or uv_primvar != "st":
+        raise RuntimeError("RenderMan currently supports Automatic / UDIM with the default st UV set and no instance offset.")
+    required = ("pxrsurface::3.0", "pxrtexture::3.0", "pxrnormalmap::3.0", "pxrbump::3.0")
+    missing = [t for t in required if hou.nodeType(hou.vopNodeTypeCategory(), t) is None]
+    if missing:
+        raise RuntimeError("Install RenderMan for Houdini before building RenderMan materials: " + ", ".join(missing))
+    for item in data["texture_sets"]:
+        _, displacement = geometry_detail_plan(item["maps"], detail_mode)
+        if displacement:
+            raise RuntimeError("RenderMan displacement is not yet supported; choose Bump Only or Ignore before building.")
+    scalar = {"base_weight": "diffuseGain", "base_diffuse_roughness": "diffuseRoughness",
+              "specular_roughness": "specularRoughness", "specular_roughness_anisotropy": "specularAnisotropy",
+              "transmission_weight": "refractionGain", "subsurface_weight": "subsurfaceGain",
+              "subsurface_scatter_anisotropy": "subsurfaceDirectionality", "fuzz_weight": "fuzzGain",
+              "coat_roughness": "clearcoatRoughness", "opacity": "presence", "emission_luminance": "glowGain"}
+    colors = {"base_color": "diffuseColor", "specular_color": "specularFaceColor",
+              "transmission_color": "refractionColor", "subsurface_color": "subsurfaceColor",
+              "fuzz_color": "fuzzColor", "coat_color": "clearcoatFaceColor", "emission_color": "glowColor"}
+    clear_generated(library)
+    paths = {}
+    for index, item in enumerate(data["texture_sets"]):
+        builder = library.createNode("subnet", safe_name(item["name"]))
+        builder.setUserData("automated_texture_builder", "1")
+        group = builder.parmTemplateGroup()
+        context = hou.properties.parmTemplate("vopui", "shader_rendercontextname")
+        context.setDefaultValue(["ri"])
+        group.append(context)
+        builder.setParmTemplateGroup(group)
+        builder.setMaterialFlag(True)
+        surface = builder.createNode("pxrsurface::3.0", "pxr_surface")
+        output = builder.createNode("subnetconnector", "surface_output")
+        output.parm("connectorkind").set("output")
+        output.parm("parmname").set("surface")
+        output.parm("parmtype").set("surface")
+        output.setInput(0, surface)
+        def image(channel):
+            info = item["maps"][channel]
+            node = builder.createNode("pxrtexture::3.0", channel + "_image")
+            node.parm("filename").set(info["path"])
+            node.parm("filename_colorspace").set(info.get("color_space", "Raw"))
+            node.parm("linearize").set(0)
+            return node
+        for mapping, out in ((scalar, "resultR"), (colors, "resultRGB")):
+            for channel, target in mapping.items():
+                if channel in item["maps"]:
+                    _connect_output(surface, target, image(channel), out)
+        if "emission_color" in item["maps"] and "emission_luminance" not in item["maps"]:
+            surface.parm("glowGain").set(1)
+        normal = None
+        if "normal" in item["maps"]:
+            normal = builder.createNode("pxrnormalmap::3.0", "normal")
+            _connect_output(normal, "inputRGB", image("normal"), "resultRGB")
+            _connect_output(surface, "bumpNormal", normal, "resultN")
+        bump, _ = geometry_detail_plan(item["maps"], detail_mode)
+        if bump:
+            node = builder.createNode("pxrbump::3.0", "bump")
+            node.parm("scale").set(bump_scale)
+            _connect_output(node, "inputBump", image(bump), "resultR")
+            if normal:
+                _connect_output(node, "inputN", normal, "resultN")
+            _connect_output(surface, "bumpNormal", node, "resultN")
+        handled = set(scalar) | set(colors) | {"normal"}
+        if bump:
+            handled.add(bump)
+        unsupported = sorted(set(item["maps"]) - handled)
+        if unsupported:
+            builder.setComment("PxrSurface has no direct mapping for: " + ", ".join(unsupported))
+            builder.setGenericFlag(hou.nodeFlag.DisplayComment, True)
+        builder.layoutChildren()
+        builder.setPosition(hou.Vector2(float(index % 4) * 4, -float(index // 4) * 3))
+        paths[item["name"]] = "/materials/" + builder.name()
+    return _publish_library(library, paths)
+
+
 def _build_cycles(
     library: hou.Node, data: dict, texture_mode: str, uv_primvar: str,
     height_scale: float, height_zero: float, detail_mode: str, bump_scale: float,
@@ -1191,6 +1268,9 @@ def build_materials(
             bump_scale, offset_per_instance, instance_offset_primvar,
             instance_offset_scale,
         )
+    if profile == "renderman":
+        return _build_renderman(library, data, texture_mode, uv_primvar, height_scale,
+                                 height_zero, detail_mode, bump_scale, offset_per_instance)
     if profile == "cycles":
         return _build_cycles(
             library, data, texture_mode, uv_primvar, height_scale, height_zero,

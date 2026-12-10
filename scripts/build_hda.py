@@ -133,11 +133,12 @@ def build() -> Path:
     textures.addParmTemplate(hou.SeparatorParmTemplate("sep_material"))
     textures.addParmTemplate(explained(hou.MenuParmTemplate(
         "builder_profile", "Solaris Material Builder",
-        ("generic", "karma", "arnold", "arnold_native", "moonray", "cycles"),
+        ("generic", "karma", "arnold", "arnold_native", "moonray", "cycles", "renderman"),
         (
             "USD MaterialX Builder", "Karma Material Builder",
             "USD MaterialX Builder (Arnold)", "Arnold Material Builder",
             "MoonRay DwaBase Material Builder", "Cycles Principled Material Builder",
+            "RenderMan PxrSurface Material Builder",
         ),
         default_value=0,
     ), "Chooses the actual Houdini material subnet created inside the external Solaris Material Library. Arnold USD MaterialX defaults to native Arnold MaterialX OpenPBR and texture nodes. Native Arnold creates Arnold Standard Surface; MoonRay creates the verified DwaBase topology."))
@@ -149,7 +150,7 @@ def build() -> Path:
     )
     surface_model.setConditional(
         hou.parmCondType.DisableWhen,
-        "{ builder_profile == arnold_native } { builder_profile == moonray } { builder_profile == cycles }",
+        "{ builder_profile == arnold_native } { builder_profile == moonray } { builder_profile == cycles } { builder_profile == renderman }",
     )
     textures.addParmTemplate(explained(
         surface_model,
