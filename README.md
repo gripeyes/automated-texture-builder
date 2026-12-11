@@ -81,12 +81,20 @@ subfolder.
   default, with Arnold MaterialX images, normal maps and triplanar projection;
   selecting Standard Surface uses native Arnold MaterialX Standard Surface
 - **Arnold Material Builder** — native Arnold Standard Surface network
-- **MoonRay DwaBase** — native MoonRay material network
+- **MoonRay Material Builder** — native MoonRay material network with a choice of Dwa surfaces
 
 Native MoonRay materials use the MoonRay plugin's canonical VEX material-builder
 setup: the `moonray` render context, one compact `suboutput1`, and typed
 `surface` and `displacement` outputs. Texture maps remain native MoonRay leaf
 VOPs, so an `ImageMap` connects directly to compatible DwaBase inputs.
+Select **MoonRay Surface** to use DwaBase, DwaFabric, DwaMetal, DwaRefractive,
+DwaSkin, DwaSolidDielectric, DwaVelvet, DwaEmissive or DwaToon. The builder
+connects maps to compatible inputs for the selected shader; channels without a
+direct equivalent are listed in the material subnet's comment. Fabric specular
+roughness drives its warp and weft roughness. Dedicated materials have different
+lobes and defaults, so their appearance is not interchangeable with DwaBase.
+Normal maps and the existing MoonRay displacement and projection modes remain
+available where the surface supports them.
 
 ### Surface model
 

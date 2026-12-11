@@ -764,13 +764,31 @@ MOONRAY_TYPES = {
 }
 
 
-def _ensure_moonray_types(texture_mode: str) -> None:
+MOONRAY_SURFACES = {
+    "base": ("DwaBaseMaterial", 1),
+    "fabric": ("DwaFabricMaterial", 1),
+    "metal": ("DwaMetalMaterial", 1),
+    "refractive": ("DwaRefractiveMaterial", 1),
+    "skin": ("DwaSkinMaterial", 1),
+    "solid_dielectric": ("DwaSolidDielectricMaterial", 1),
+    "velvet": ("DwaVelvetMaterial", 2),
+    "emissive": ("DwaEmissiveMaterial", 1),
+    "toon": ("DwaToonMaterial", 1),
+}
+
+
+def _ensure_moonray_types(texture_mode: str, surface_model: str = "base") -> None:
+    if surface_model not in MOONRAY_SURFACES:
+        raise ValueError("Unknown MoonRay surface model: " + surface_model)
+    surface_name, version = MOONRAY_SURFACES[surface_model]
+    selected_type = f"Vop::DW_MOONRAY::{surface_name}::{version}"
+    types = dict(MOONRAY_TYPES, selected_surface=selected_type)
     category = hou.vopNodeTypeCategory()
-    required = set(MOONRAY_TYPES) - {"triplanar", "triplanar_normal"}
+    required = set(types) - {"triplanar", "triplanar_normal"}
     if texture_mode in {"hex", "triplanar", "triplanar_breakup"}:
         required.update({"triplanar", "triplanar_normal"})
     missing = {
-        key: node_type for key, node_type in MOONRAY_TYPES.items()
+        key: node_type for key, node_type in types.items()
         if key in required and hou.nodeType(category, node_type) is None
     }
     if not missing:
@@ -786,7 +804,7 @@ def _ensure_moonray_types(texture_mode: str) -> None:
             if asset.is_file():
                 hou.hda.installFile(str(asset))
     unavailable = [
-        key for key, node_type in MOONRAY_TYPES.items()
+        key for key, node_type in types.items()
         if key in required and hou.nodeType(category, node_type) is None
     ]
     if unavailable:
@@ -896,8 +914,9 @@ def _build_moonray(
     offset_per_instance: bool = False,
     instance_offset_primvar: str = "atb_instance_offset",
     instance_offset_scale: float = 1.0,
+    surface_model: str = "base",
 ) -> dict[str, str]:
-    _ensure_moonray_types(texture_mode)
+    _ensure_moonray_types(texture_mode, surface_model)
     clear_generated(library)
     material_paths: dict[str, str] = {}
     scalar_mapping = {
@@ -933,6 +952,16 @@ def _build_moonray(
         builder, surface, default_displacement, material_output = _make_moonray_builder(
             library, set_name,
         )
+        if surface_model != "base":
+            surface_name, version = MOONRAY_SURFACES[surface_model]
+            new_surface = builder.createNode(
+                f"Vop::DW_MOONRAY::{surface_name}::{version}", "dwa_" + surface_model,
+            )
+            material_output.setInput(0, new_surface, 0)
+            surface.destroy()
+            surface = new_surface
+        available = set(surface.inputNames())
+        handled = set()
         _add_texture_controls(
             builder, texture_mode, native_moonray=True,
             offset_per_instance=offset_per_instance,
@@ -941,31 +970,42 @@ def _build_moonray(
         maps = texture_set["maps"]
         instance_primvar = instance_offset_primvar if offset_per_instance else ""
         if "base_color" in maps:
-            basecolor = _moonray_image(
-                builder, "basecolor", maps["base_color"], texture_mode, instance_primvar,
-            )
-            _connect(surface, "albedo", basecolor)
-            _connect(surface, "metallic_color", basecolor)
+            targets = [name for name in ("albedo", "metallic_color") if name in available]
+            if targets:
+                basecolor = _moonray_image(
+                    builder, "basecolor", maps["base_color"], texture_mode, instance_primvar,
+                )
+                for target in targets:
+                    _connect(surface, target, basecolor)
+                handled.add("base_color")
         for channel, input_name in scalar_mapping.items():
-            if channel in maps:
+            targets = [input_name] if input_name in available else []
+            if surface_model == "fabric" and channel == "specular_roughness":
+                targets = ["warp_roughness", "weft_roughness"]
+            if channel in maps and targets:
                 image = _moonray_image(
                     builder, channel + "_image", maps[channel], texture_mode,
                     instance_primvar,
                 )
-                # Direct Map-to-float connections match the verified fixed scene.
-                _connect(surface, input_name, image)
-        if "transmission_dispersion_abbe_number" in maps:
+                for target in targets:
+                    _connect(surface, target, image)
+                handled.add(channel)
+        if "transmission_dispersion_abbe_number" in handled and surface.parm("use_dispersion"):
             surface.parm("use_dispersion").set(1)
-        if "thin_walled" in maps or "translucency_weight" in maps or "translucency_color" in maps:
+        if ("translucency_weight" in handled or "translucency_color" in maps) and surface.parm("thin_geometry"):
             surface.parm("thin_geometry").set(1)
+        if "thin_walled" in maps and surface.parm("thin_geometry"):
+            surface.parm("thin_geometry").set(1)
+            handled.add("thin_walled")
         for channel, input_name in color_mapping.items():
-            if channel in maps:
+            if channel in maps and input_name in available:
                 image = _moonray_image(
                     builder, channel + "_image", maps[channel], texture_mode,
                     instance_primvar,
                 )
                 _connect(surface, input_name, image)
-        if "normal" in maps:
+                handled.add(channel)
+        if "normal" in maps and "input_normal" in available:
             if texture_mode in {"hex", "triplanar", "triplanar_breakup"}:
                 normal = _moonray_projection(
                     builder, "normal", maps["normal"], texture_mode,
@@ -979,6 +1019,7 @@ def _build_moonray(
                 if instance_primvar and texture_mode == "repeat":
                     _connect(normal, "offset", builder.node("instance_offset_scaled"))
             _connect(surface, "input_normal", normal)
+            handled.add("normal")
         bump_channel, displacement_channel = geometry_detail_plan(maps, detail_mode)
         if bump_channel:
             builder.setComment(
@@ -1008,6 +1049,16 @@ def _build_moonray(
             displacement.parm("height_multiplier").set(height_scale)
             _connect(height_red, "input", height_image)
             _connect(displacement, "height", height_red)
+        if displacement_channel:
+            handled.add(displacement_channel)
+        if bump_channel:
+            handled.add(bump_channel)
+        unsupported = sorted(set(maps) - handled)
+        if unsupported:
+            message = "No direct " + MOONRAY_SURFACES[surface_model][0] + " mapping for: " + ", ".join(unsupported)
+            previous = builder.comment()
+            builder.setComment((previous + "\n" if previous else "") + message)
+            builder.setGenericFlag(hou.nodeFlag.DisplayComment, True)
         builder.layoutChildren()
         builder.setPosition(hou.Vector2(float(index % 4) * 4.0, -float(index // 4) * 3.0))
         material_paths[set_name] = "/materials/" + builder.name()
@@ -1041,10 +1092,22 @@ def _build_renderman(library, data, texture_mode, uv_primvar, height_scale,
     for index, item in enumerate(data["texture_sets"]):
         builder = library.createNode("subnet", safe_name(item["name"]))
         builder.setUserData("automated_texture_builder", "1")
+        # Match RenderMan's Solaris Hydra material-builder shelf tool. The
+        # tab-menu mask is needed for artists to add native RIS shader VOPs.
         group = builder.parmTemplateGroup()
+        folder = hou.FolderParmTemplate(
+            "folder1", "RenderMan Material Builder",
+            folder_type=hou.folderType.Collapsible,
+            tags={"sidefx::shader_isparm": "0"},
+        )
+        menu_mask = hou.properties.parmTemplate("op", "tabmenumask")
+        menu_mask.setDefaultValue(["risnet USD ^hmtlx* MaterialX collect parameter subnet null"])
+        folder.addParmTemplate(hou.SeparatorParmTemplate("separator1"))
+        folder.addParmTemplate(menu_mask)
         context = hou.properties.parmTemplate("vopui", "shader_rendercontextname")
         context.setDefaultValue(["ri"])
-        group.append(context)
+        folder.addParmTemplate(context)
+        group.append(folder)
         builder.setParmTemplateGroup(group)
         builder.setMaterialFlag(True)
         surface = builder.createNode("pxrsurface::3.0", "pxr_surface")
@@ -1254,6 +1317,7 @@ def build_materials(
     offset_per_instance: bool = False,
     instance_offset_primvar: str = "atb_instance_offset",
     instance_offset_scale: float = 1.0,
+    moonray_surface: str = "base",
 ) -> dict[str, str]:
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     if texture_mode == "hex" and profile == "arnold_native":
@@ -1281,6 +1345,7 @@ def build_materials(
         return _build_moonray(
             library, data, texture_mode, height_scale, height_zero, detail_mode,
             offset_per_instance, instance_offset_primvar, instance_offset_scale,
+            moonray_surface,
         )
     clear_generated(library)
     material_paths: dict[str, str] = {}

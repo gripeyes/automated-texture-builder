@@ -137,11 +137,11 @@ def build() -> Path:
         (
             "USD MaterialX Builder", "Karma Material Builder",
             "USD MaterialX Builder (Arnold)", "Arnold Material Builder",
-            "MoonRay DwaBase Material Builder", "Cycles Principled Material Builder",
+            "MoonRay Material Builder", "Cycles Principled Material Builder",
             "RenderMan PxrSurface Material Builder",
         ),
         default_value=0,
-    ), "Chooses the actual Houdini material subnet created inside the external Solaris Material Library. Arnold USD MaterialX defaults to native Arnold MaterialX OpenPBR and texture nodes. Native Arnold creates Arnold Standard Surface; MoonRay creates the verified DwaBase topology."))
+    ), "Chooses the actual Houdini material subnet created inside the external Solaris Material Library. Arnold USD MaterialX defaults to native Arnold MaterialX OpenPBR and texture nodes. Native Arnold creates Arnold Standard Surface; MoonRay creates the selected native Dwa surface."))
     surface_model = hou.MenuParmTemplate(
         "surface_model", "Surface Model",
         ("openpbr", "standard_surface"),
@@ -154,7 +154,17 @@ def build() -> Path:
     )
     textures.addParmTemplate(explained(
         surface_model,
-        "Applies to the three MaterialX builder profiles. Arnold USD uses native Arnold MaterialX OpenPBR or Standard Surface. Native Arnold uses Arnold Standard Surface; MoonRay uses DwaBaseMaterial; Cycles uses native Principled BSDF.",
+        "Applies to the three MaterialX builder profiles. Arnold USD uses native Arnold MaterialX OpenPBR or Standard Surface. Native Arnold uses Arnold Standard Surface; MoonRay uses the selected Dwa surface; Cycles uses native Principled BSDF.",
+    ))
+    moonray_surface = hou.MenuParmTemplate(
+        "moonray_surface", "MoonRay Surface",
+        ("base", "fabric", "metal", "refractive", "skin", "solid_dielectric", "velvet", "emissive", "toon"),
+        ("DwaBase", "DwaFabric", "DwaMetal", "DwaRefractive", "DwaSkin", "DwaSolidDielectric", "DwaVelvet", "DwaEmissive", "DwaToon"),
+        default_value=0,
+    )
+    moonray_surface.setConditional(hou.parmCondType.HideWhen, "{ builder_profile != moonray }")
+    textures.addParmTemplate(explained(
+        moonray_surface, "Select the native MoonRay surface shader. Compatible maps are connected; unmapped channels are listed on the material subnet."
     ))
     textures.addParmTemplate(explained(hou.MenuParmTemplate(
         "texture_mode", "Texture Mode",

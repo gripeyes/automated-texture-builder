@@ -510,6 +510,7 @@ def run(node: hou.Node) -> None:
                 offset_per_instance,
                 instance_offset_primvar,
                 float(_parm(node, "instance_offset_scale", 1.0)),
+                _menu(node, "moonray_surface") if node.parm("moonray_surface") else "base",
             )
             matches, assignment_status = _assignment_status(
                 node, library, material_paths, manifest,
