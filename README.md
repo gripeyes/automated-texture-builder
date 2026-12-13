@@ -415,7 +415,9 @@ lobes differ from OpenPBR, so not every OpenPBR map has a direct equivalent.
 
 This profile currently supports Automatic / UDIM with the default `st` UV set.
 Repeating, triplanar, pattern breakup, and per-instance offsets are not supported.
-True displacement is not yet supported; choose **Bump Only** or **Ignore** for
-height and displacement maps. Unsupported settings are rejected before existing
-materials are replaced. Use scene-linear textures or generated TX files with
+Native PxrDisplace handles Height and Displacement maps as scalar displacement
+and Vector Displacement maps as RGB vectors. The builder applies **Height Zero
+Level** and **Displacement Scale (Scene Units)** and publishes the Solaris
+`ri:displacement` output. Set the RenderMan displacement bound on your geometry
+to accommodate the resulting surface movement. Use scene-linear textures or generated TX files with
 color conversion baked in; data maps must remain Raw.

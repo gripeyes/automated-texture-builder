@@ -32,3 +32,28 @@ with tempfile.TemporaryDirectory() as directory:
     assert material.GetOutput("ri:surface").HasConnectedSource()
     assert not library.errors(), library.errors()
     print("Validated RenderMan Hydra menu, native nodes and ri:surface output.")
+
+    for channel, input_name, output_name in (
+        ("height", "dispScalar", "resultR"),
+        ("displacement", "dispScalar", "resultR"),
+        ("vector_displacement", "dispVector", "resultRGB"),
+    ):
+        manifest.write_text(json.dumps({"texture_sets": [{
+            "name": "test", "maps": {channel: {"path": "/tmp/detail.tx"}},
+        }]}))
+        build_materials(library, manifest, profile="renderman", height_scale=0.02, height_zero=0.5)
+        material = UsdShade.Material.Get(library.stage(), "/materials/test")
+        shader, _, _ = material.GetOutput("ri:displacement").GetConnectedSource()
+        displacement = UsdShade.Shader(shader.GetPrim())
+        assert displacement.GetIdAttr().Get() == "PxrDisplace"
+        assert abs(displacement.GetInput("dispAmount").Get() - 0.02) < 1e-6
+        texture, result, _ = displacement.GetInput(input_name).GetConnectedSource()
+        assert result == output_name
+        assert tuple(UsdShade.Shader(texture.GetPrim()).GetInput("colorOffset").Get()) == (-0.5,) * 3
+        assert material.GetOutput("ri:surface").HasConnectedSource()
+        assert not library.errors(), library.errors()
+        build_materials(library, manifest, profile="renderman", detail_mode="bump")
+        material = UsdShade.Material.Get(library.stage(), "/materials/test")
+        terminal = material.GetOutput("ri:displacement")
+        assert not terminal or not terminal.HasConnectedSource()
+    print("Validated scalar and vector RenderMan displacement and Bump Only.")

@@ -1075,10 +1075,9 @@ def _build_renderman(library, data, texture_mode, uv_primvar, height_scale,
     missing = [t for t in required if hou.nodeType(hou.vopNodeTypeCategory(), t) is None]
     if missing:
         raise RuntimeError("Install RenderMan for Houdini before building RenderMan materials: " + ", ".join(missing))
-    for item in data["texture_sets"]:
-        _, displacement = geometry_detail_plan(item["maps"], detail_mode)
-        if displacement:
-            raise RuntimeError("RenderMan displacement is not yet supported; choose Bump Only or Ignore before building.")
+    if any(geometry_detail_plan(item["maps"], detail_mode)[1] for item in data["texture_sets"]):
+        if hou.nodeType(hou.vopNodeTypeCategory(), "pxrdisplace::3.0") is None:
+            raise RuntimeError("RenderMan for Houdini is missing the PxrDisplace VOP.")
     scalar = {"base_weight": "diffuseGain", "base_diffuse_roughness": "diffuseRoughness",
               "specular_roughness": "specularRoughness", "specular_roughness_anisotropy": "specularAnisotropy",
               "transmission_weight": "refractionGain", "subsurface_weight": "subsurfaceGain",
@@ -1134,7 +1133,7 @@ def _build_renderman(library, data, texture_mode, uv_primvar, height_scale,
             normal = builder.createNode("pxrnormalmap::3.0", "normal")
             _connect_output(normal, "inputRGB", image("normal"), "resultRGB")
             _connect_output(surface, "bumpNormal", normal, "resultN")
-        bump, _ = geometry_detail_plan(item["maps"], detail_mode)
+        bump, displacement_channel = geometry_detail_plan(item["maps"], detail_mode)
         if bump:
             node = builder.createNode("pxrbump::3.0", "bump")
             node.parm("scale").set(bump_scale)
@@ -1145,6 +1144,22 @@ def _build_renderman(library, data, texture_mode, uv_primvar, height_scale,
         handled = set(scalar) | set(colors) | {"normal"}
         if bump:
             handled.add(bump)
+        if displacement_channel:
+            texture = image(displacement_channel)
+            texture.parm("filename_colorspace").set("Raw")
+            texture.parmTuple("colorOffset").set((-height_zero,) * 3)
+            displacement = builder.createNode("pxrdisplace::3.0", "pxr_displace")
+            displacement.parm("dispAmount").set(height_scale)
+            if displacement_channel == "vector_displacement":
+                _connect_output(displacement, "dispVector", texture, "resultRGB")
+            else:
+                _connect_output(displacement, "dispScalar", texture, "resultR")
+            terminal = builder.createNode("subnetconnector", "displacement_output")
+            terminal.parm("connectorkind").set("output")
+            terminal.parm("parmname").set("displacement")
+            terminal.parm("parmtype").set("displacement")
+            terminal.setInput(0, displacement, displacement.outputIndex("displace_out"))
+            handled.add(displacement_channel)
         unsupported = sorted(set(item["maps"]) - handled)
         if unsupported:
             builder.setComment("PxrSurface has no direct mapping for: " + ", ".join(unsupported))
